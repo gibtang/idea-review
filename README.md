@@ -11,30 +11,39 @@ The code is public under the [MIT License](./LICENSE). Each deployment has one p
 ## Requirements
 
 - Node.js 22.12 or newer
-- A Cloudflare account for deployment
+- A Cloudflare account with Workers and D1 access for deployment
 - An OpenRouter API key
-- An Exa API key for optional research
+- An Exa API key for optional web research
 
 ## Local development
 
 ```sh
 npm install
+cp .dev.vars.example .dev.vars
+# Replace the example values with your local API keys.
 npm run db:local
 npm run admin:create -- --local
 npm run dev
 ```
 
-The local admin command asks for the account email and hidden password. It creates the one account only when the selected database has no user. Use `npm run admin:reset -- --local` to reset that account's password and revoke sessions.
+Open the local URL printed by Vite. The admin command asks for an email and hidden password; it creates an account only when the selected database has no users. Use `npm run admin:reset -- --local` to change the local account password and revoke its sessions. Keep `.dev.vars` out of version control.
 
-Copy `.dev.vars.example` to `.dev.vars` and add local API keys. Keep `.dev.vars` out of version control.
+After signing in, open **Settings** to change the OpenRouter model IDs or enable zero-data-retention routing. The initial IDs are defined in `DEFAULT_MODELS` in `worker/index.ts`.
 
 ## Cloudflare setup
 
-1. Create a D1 database named `idea-review` and copy its ID into `wrangler.jsonc`.
-2. Sign in with `npx wrangler login`.
-3. Apply migrations with `npm run db:remote`.
-4. Create the account with `npm run admin:create`. To reset it later, run `npm run admin:reset`.
-5. Add provider keys as Worker secrets:
+1. Sign in to the Cloudflare account with `npx wrangler login`.
+2. Create the D1 database:
+
+   ```sh
+   npx wrangler d1 create idea-review
+   ```
+
+   Copy the returned database ID into the `database_id` field in `wrangler.jsonc`. The checked-in ID belongs to the hosted demo; use your own ID for a separate deployment.
+
+3. Apply the D1 schema with `npm run db:remote`.
+4. Create the private account with `npm run admin:create`. This prompts for an email and hidden password. Public signup is disabled. Run `npm run admin:reset` later to change the password and revoke sessions.
+5. Add API keys as Worker secrets. Enter your OpenRouter key when prompted. Add the Exa key if you want research enabled:
 
    ```sh
    npx wrangler secret put OPENROUTER_API_KEY
@@ -42,6 +51,8 @@ Copy `.dev.vars.example` to `.dev.vars` and add local API keys. Keep `.dev.vars`
    ```
 
 6. Deploy with `npm run deploy`.
+
+After deployment, sign in and use **Settings** to configure OpenRouter model IDs and privacy routing. Keep API keys in Worker secrets; do not put them in `wrangler.jsonc` or commit them.
 
 OpenRouter keys should have a monthly limit. The suggested starting limit is $20; OpenRouter notes that requests already in flight may exceed a key limit. Exa usage is charged separately.
 
