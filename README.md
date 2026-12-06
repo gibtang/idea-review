@@ -2,6 +2,10 @@
 
 Open-source app for comparing GPT, Claude, Gemini, and Grok through OpenRouter. Optional web research uses one user-edited Exa query per round. Hono serves the API on Cloudflare Workers; React provides the workspace UI.
 
+## Demo
+
+[Watch the app walkthrough (MP4)](docs/assets/idea-review-demo.mp4). Uses synthetic demo data.
+
 The code is public under the [MIT License](./LICENSE). Each deployment has one pre-created account. Public signup stays disabled.
 
 ## Requirements
