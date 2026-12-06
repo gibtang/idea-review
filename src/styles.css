@@ -190,6 +190,7 @@ button:disabled { cursor: not-allowed; opacity: .64; }
 .draft-textarea:focus,.decision-fields textarea:focus,.create-card textarea:focus,.composer-card textarea:focus,.research-query-wrap textarea:focus,.create-card input:focus,.settings-modal input:focus { border-color: #95bcb0; box-shadow: 0 0 0 3px rgba(54,135,116,.08); }
 .draft-textarea::placeholder,.decision-fields textarea::placeholder,.create-card textarea::placeholder,.composer-card textarea::placeholder,.research-query-wrap textarea::placeholder { color: #a6aaa4; }
 .draft-hint { margin-top: 7px; color: #a2a7a1; font-size: 9px; }.draft-hint strong { color: #779287; font-weight: 600; }
+.draft-save-status { color: #81928b; font-size: 10px; }
 .decision-panel { padding-bottom: 17px; }
 .decision-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-bottom: 13px; }
 .decision-option { position: relative; display: grid; grid-template-columns: 25px 1fr; grid-template-rows: 20px 15px; align-items: center; column-gap: 8px; text-align: left; border: 1px solid #e9e8e2; border-radius: 7px; background: #fff; padding: 9px; color: #697471; }

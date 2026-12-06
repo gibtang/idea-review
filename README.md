@@ -47,7 +47,7 @@ OpenRouter keys should have a monthly limit. The suggested starting limit is $20
 
 ## Data and privacy
 
-Ideas, rounds, answers, model IDs, costs, research links, notes, and decisions live in D1. Passwords use PBKDF2-SHA-256 hashes. Session cookies are HTTP-only, secure, and same-site. Provider API keys stay in Worker secrets.
+Ideas, unsent idea forms and prompts, rounds, answers, model IDs, costs, research links, notes, and decisions live in D1. Drafts autosave per account and idea; a prompt is removed from drafts once its round is saved. Passwords use PBKDF2-SHA-256 hashes. Session cookies are HTTP-only, secure, and same-site. Provider API keys stay in Worker secrets.
 
 OpenRouter requests deny provider data collection by default. Optional zero-retention routing can reduce available endpoints. Exa search is opt-in, and its query box requires text typed or reviewed by the user.
 

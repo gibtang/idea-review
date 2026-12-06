@@ -221,6 +221,60 @@ app.patch("/api/settings", async (c) => {
   return c.json({ modelIds, requireZdr: !!body.requireZdr });
 });
 
+const DRAFT_MODEL_KEYS = ["gpt", "claude", "gemini", "grok"];
+
+app.get("/api/drafts/:key", async (c) => {
+  const userId = await requireUser(c);
+  if (!userId) return jsonError(c, "Sign in required.", 401);
+  const key = c.req.param("key");
+  if (key !== "new" && !await ownsIdea(c.env.DB, key, userId)) return jsonError(c, "Idea not found.", 404);
+  const row = await c.env.DB.prepare("SELECT payload_json FROM drafts WHERE user_id = ? AND draft_key = ?")
+    .bind(userId, key).first<{ payload_json: string }>();
+  if (!row) return c.json({ draft: null });
+  try { return c.json({ draft: JSON.parse(row.payload_json) }); }
+  catch { return c.json({ draft: null }); }
+});
+
+app.put("/api/drafts/:key", async (c) => {
+  const userId = await requireUser(c);
+  if (!userId) return jsonError(c, "Sign in required.", 401);
+  const key = c.req.param("key");
+  const body = await readJson<Record<string, unknown>>(c);
+  let payload: Record<string, unknown>;
+  let ideaId: string | null = null;
+  if (key === "new") {
+    const newTitle = typeof body.newTitle === "string" ? body.newTitle : "";
+    const newDescription = typeof body.newDescription === "string" ? body.newDescription : "";
+    if (newTitle.length > 140 || newDescription.length > 20000) return jsonError(c, "Draft is too long.");
+    payload = { newTitle, newDescription };
+  } else {
+    if (!await ownsIdea(c.env.DB, key, userId)) return jsonError(c, "Idea not found.", 404);
+    const prompt = typeof body.prompt === "string" ? body.prompt : "";
+    const researchQuery = typeof body.researchQuery === "string" ? body.researchQuery : "";
+    const selectedModels = Array.isArray(body.selectedModels) ? body.selectedModels : null;
+    if (prompt.length > 20000 || researchQuery.length > 1200 || typeof body.researchEnabled !== "boolean" ||
+      !selectedModels || selectedModels.length > 4 || selectedModels.some((model) => typeof model !== "string" || !DRAFT_MODEL_KEYS.includes(model)) ||
+      new Set(selectedModels).size !== selectedModels.length) {
+      return jsonError(c, "Invalid idea draft.");
+    }
+    payload = { prompt, selectedModels, researchEnabled: body.researchEnabled, researchQuery };
+    ideaId = key;
+  }
+  await c.env.DB.prepare(
+    "INSERT INTO drafts (id, user_id, draft_key, idea_id, payload_json, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, draft_key) DO UPDATE SET idea_id = excluded.idea_id, payload_json = excluded.payload_json, updated_at = excluded.updated_at",
+  ).bind(crypto.randomUUID(), userId, key, ideaId, JSON.stringify(payload), new Date().toISOString()).run();
+  return c.json({ ok: true });
+});
+
+app.delete("/api/drafts/:key", async (c) => {
+  const userId = await requireUser(c);
+  if (!userId) return jsonError(c, "Sign in required.", 401);
+  const key = c.req.param("key");
+  if (key !== "new" && !await ownsIdea(c.env.DB, key, userId)) return jsonError(c, "Idea not found.", 404);
+  await c.env.DB.prepare("DELETE FROM drafts WHERE user_id = ? AND draft_key = ?").bind(userId, key).run();
+  return c.json({ ok: true });
+});
+
 app.get("/api/ideas", async (c) => {
   const userId = await requireUser(c);
   if (!userId) return jsonError(c, "Sign in required.", 401);
@@ -244,6 +298,7 @@ app.post("/api/ideas", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO ideas (id, user_id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).bind(id, userId, title, description, now, now).run();
+  await c.env.DB.prepare("DELETE FROM drafts WHERE user_id = ? AND draft_key = 'new'").bind(userId).run();
   return c.json({ id, title, description, created_at: now }, 201);
 });
 

@@ -1,5 +1,13 @@
 import type { Idea, IdeaSummary, ModelKey, ModelResponse, ResearchSource, Settings } from "./types";
 
+export type IdeaDraft = {
+  prompt: string;
+  selectedModels: ModelKey[];
+  researchEnabled: boolean;
+  researchQuery: string;
+};
+export type NewIdeaDraft = { newTitle: string; newDescription: string };
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
@@ -28,6 +36,11 @@ export const api = {
   patchIdea: (id: string, patch: Record<string, unknown>) => request<{ ok: boolean }>(`/api/ideas/${id}`, {
     method: "PATCH", body: JSON.stringify(patch),
   }),
+  draft: (key: string) => request<{ draft: IdeaDraft | NewIdeaDraft | null }>(`/api/drafts/${encodeURIComponent(key)}`),
+  saveDraft: (key: string, draft: IdeaDraft | NewIdeaDraft) => request<{ ok: boolean }>(`/api/drafts/${encodeURIComponent(key)}`, {
+    method: "PUT", body: JSON.stringify(draft),
+  }),
+  deleteDraft: (key: string) => request<{ ok: boolean }>(`/api/drafts/${encodeURIComponent(key)}`, { method: "DELETE" }),
   settings: () => request<Settings>("/api/settings"),
   saveSettings: (settings: Settings) => request<Settings>("/api/settings", {
     method: "PATCH", body: JSON.stringify(settings),

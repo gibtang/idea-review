@@ -7,7 +7,7 @@ import {
   MessageSquareText, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, SquarePen,
   StickyNote, X,
 } from "lucide-react";
-import { api, retryResponse, runRound } from "./api";
+import { api, retryResponse, runRound, type IdeaDraft } from "./api";
 import { MODELS, REVIEW_TEMPLATE, type Idea, type IdeaSummary, type ModelKey, type ModelResponse, type ResearchSource, type Round, type Settings } from "./types";
 
 function dateLabel(value: string) {
@@ -126,6 +126,8 @@ export default function App() {
   const [selectedModels, setSelectedModels] = useState<ModelKey[]>(["gpt", "claude"]);
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [researchQuery, setResearchQuery] = useState("");
+  const [draftReadyKey, setDraftReadyKey] = useState("");
+  const [draftStatus, setDraftStatus] = useState("");
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -133,17 +135,56 @@ export default function App() {
   const [searchText, setSearchText] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const saveTimer = useRef<number | undefined>(undefined);
+  const draftTimer = useRef<number | undefined>(undefined);
+  const draftWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  const draftWriteVersion = useRef(0);
   const workspaceRef = useRef<HTMLElement>(null);
+  const draftStateRef = useRef({ user, activeId, createMode, draftReadyKey, newTitle, newDescription, prompt, selectedModels, researchEnabled, researchQuery });
+  draftStateRef.current = { user, activeId, createMode, draftReadyKey, newTitle, newDescription, prompt, selectedModels, researchEnabled, researchQuery };
 
   const loadIdeas = useCallback(async () => {
     const data = await api.ideas(); setIdeas(data.ideas);
   }, []);
-  const loadIdea = useCallback(async (id: string) => {
-    const detail = await api.idea(id); setIdea(detail); setActiveId(id); setCreateMode(false); setError("");
-    setPrompt(detail.rounds.length ? "" : REVIEW_TEMPLATE);
-    setResearchQuery(""); setResearchEnabled(false);
+  const loadIdea = useCallback(async (id: string, skipDraftFlush = false) => {
+    if (!skipDraftFlush) await flushCurrentDraft();
+    setDraftReadyKey("");
+    const [detail, saved] = await Promise.all([api.idea(id), api.draft(id)]);
+    const draft = saved.draft as IdeaDraft | null;
+    setIdea(detail); setActiveId(id); setCreateMode(false); setError("");
+    setPrompt(draft?.prompt ?? (detail.rounds.length ? "" : REVIEW_TEMPLATE));
+    setSelectedModels(draft?.selectedModels ?? ["gpt", "claude"]);
+    setResearchQuery(draft?.researchQuery ?? ""); setResearchEnabled(draft?.researchEnabled ?? false);
+    setDraftReadyKey(id);
     setSidebarOpen(false);
   }, []);
+
+  async function openNewIdea() {
+    await flushCurrentDraft();
+    setDraftReadyKey("");
+    const saved = await api.draft("new");
+    const draft = saved.draft as { newTitle: string; newDescription: string } | null;
+    setNewTitle(draft?.newTitle ?? ""); setNewDescription(draft?.newDescription ?? "");
+    setCreateMode(true); setIdea(null); setActiveId(""); setError(""); setSidebarOpen(false);
+    setDraftReadyKey("new");
+  }
+
+  function enqueueDraftSave(key: string, payload: IdeaDraft | { newTitle: string; newDescription: string }) {
+    const next = draftWriteQueue.current.catch(() => undefined).then(() => api.saveDraft(key, payload)).then(() => undefined);
+    draftWriteQueue.current = next;
+    return next;
+  }
+
+  async function flushCurrentDraft() {
+    const current = draftStateRef.current;
+    const key = current.createMode ? "new" : current.activeId;
+    if (!current.user || !key || current.draftReadyKey !== key) return;
+    if (draftTimer.current) window.clearTimeout(draftTimer.current);
+    const payload = key === "new"
+      ? { newTitle: current.newTitle, newDescription: current.newDescription }
+      : { prompt: current.prompt, selectedModels: current.selectedModels, researchEnabled: current.researchEnabled, researchQuery: current.researchQuery };
+    await enqueueDraftSave(key, payload).then(() => setDraftStatus("Saved"))
+      .catch((e) => setError(e instanceof Error ? e.message : "Draft could not be saved."));
+  }
 
   useEffect(() => {
     api.me().then(({ user: found }) => setUser(found)).catch(() => setUser(null)).finally(() => setAuthReady(true));
@@ -153,6 +194,26 @@ export default function App() {
     if (!user) return;
     Promise.all([loadIdeas(), api.settings().then(setSettings)]).catch((e) => setError(e.message));
   }, [user, loadIdeas]);
+
+  const draftTargetKey = createMode ? "new" : activeId;
+  useEffect(() => {
+    if (!user || !draftTargetKey || draftReadyKey !== draftTargetKey) return;
+    const key = draftTargetKey;
+    const payload = key === "new"
+      ? { newTitle, newDescription }
+      : { prompt, selectedModels, researchEnabled, researchQuery };
+    const version = ++draftWriteVersion.current;
+    setDraftStatus("Saving…");
+    if (draftTimer.current) window.clearTimeout(draftTimer.current);
+    draftTimer.current = window.setTimeout(() => {
+      enqueueDraftSave(key, payload).then(() => {
+        if (draftWriteVersion.current === version) setDraftStatus("Saved");
+      }).catch((e) => {
+        if (draftWriteVersion.current === version) { setDraftStatus("Save failed"); setError(e instanceof Error ? e.message : "Draft could not be saved."); }
+      });
+    }, 450);
+    return () => { if (draftTimer.current) window.clearTimeout(draftTimer.current); };
+  }, [user, draftTargetKey, draftReadyKey, newTitle, newDescription, prompt, selectedModels, researchEnabled, researchQuery]);
 
   useEffect(() => {
     if (!activeId || !user) return;
@@ -169,17 +230,17 @@ export default function App() {
 
   async function logout() {
     await api.logout().catch(() => undefined);
-    setUser(null); setIdea(null); setIdeas([]); setActiveId(""); setSettings(null);
+    setUser(null); setIdea(null); setIdeas([]); setActiveId(""); setSettings(null); setDraftReadyKey("");
   }
 
   async function createIdea(event: FormEvent) {
     event.preventDefault(); setError(""); setBusy(true);
     try {
       const created = await api.createIdea(newTitle, newDescription);
+      setDraftReadyKey("");
       await loadIdeas();
-      setNewTitle(""); setNewDescription(""); setCreateMode(false);
-      setActiveId(created.id); setIdea(null); setPrompt(REVIEW_TEMPLATE); setSelectedModels(["gpt", "claude"]);
-      setSidebarOpen(false);
+      setNewTitle(""); setNewDescription("");
+      await loadIdea(created.id, true);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not create idea."); }
     finally { setBusy(false); }
   }
@@ -193,11 +254,16 @@ export default function App() {
     });
   }
 
-  function streamHandlers(submittedPrompt: string, query: string) {
+  function streamHandlers(submittedPrompt: string, query: string, clearDraftOnStart = false) {
     let streamedRoundId = "";
     return {
       started: ({ roundId, roundNumber, responses }: { roundId: string; roundNumber: number; responses: ModelResponse[] }) => {
         streamedRoundId = roundId;
+        if (clearDraftOnStart) {
+          ++draftWriteVersion.current;
+          draftWriteQueue.current = draftWriteQueue.current.catch(() => undefined)
+            .then(() => api.deleteDraft(activeId)).then(() => undefined);
+        }
         const existing = idea?.rounds.find((round) => round.id === roundId);
         if (existing) {
           mergeRound(roundId, (round) => ({ ...round, responses: [...round.responses, ...responses] }));
@@ -214,7 +280,11 @@ export default function App() {
       response: (response: ModelResponse) => {
         mergeRound(response.round_id, (round) => ({ ...round, responses: round.responses.map((item) => item.id === response.id ? response : item) }));
       },
-      complete: () => { setRunning(false); loadIdea(activeId).catch((e) => setError(e.message)); loadIdeas().catch(() => undefined); },
+      complete: () => {
+        setRunning(false);
+        draftWriteQueue.current.catch(() => undefined).then(() => loadIdea(activeId, true).catch((e) => setError(e.message)));
+        loadIdeas().catch(() => undefined);
+      },
     };
   }
 
@@ -226,7 +296,9 @@ export default function App() {
     const submittedPrompt = prompt.trim(); const query = researchEnabled ? researchQuery.trim() : "";
     setError(""); setNotice(""); setRunning(true);
     try {
-      await runRound(idea.id, { prompt: submittedPrompt, modelKeys: selectedModels, researchEnabled, researchQuery: query }, streamHandlers(submittedPrompt, query));
+      if (draftTimer.current) window.clearTimeout(draftTimer.current);
+      await enqueueDraftSave(idea.id, { prompt, selectedModels, researchEnabled, researchQuery }).catch((e) => setError(e instanceof Error ? e.message : "Draft could not be saved."));
+      await runRound(idea.id, { prompt: submittedPrompt, modelKeys: selectedModels, researchEnabled, researchQuery: query }, streamHandlers(submittedPrompt, query, true));
     } catch (e) { setRunning(false); setError(e instanceof Error ? e.message : "Could not start this round."); loadIdea(idea.id).catch(() => undefined); }
   }
 
@@ -305,7 +377,7 @@ export default function App() {
   return <div className="app-shell">
     <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
       <div className="sidebar-brand"><span className="brand-mark"><Sparkles size={17} /></span><span>idea review</span><button className="sidebar-close icon-button" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
-      <button className="new-idea-button" disabled={running} onClick={() => { setCreateMode(true); setIdea(null); setActiveId(""); setError(""); setSidebarOpen(false); }}><Plus size={17} /> New idea <span>⌘ K</span></button>
+      <button className="new-idea-button" disabled={running} onClick={() => openNewIdea().catch((e) => setError(e.message))}><Plus size={17} /> New idea <span>⌘ K</span></button>
       <div className="sidebar-section-head"><span>Your ideas</span><span className="count-pill">{ideas.length}</span></div>
       <label className="sidebar-search"><Search size={15} /><input value={searchText} onChange={(e) => setSearchText(e.target.value)} placeholder="Find an idea" /></label>
       <div className="idea-list">
@@ -331,7 +403,7 @@ export default function App() {
           <form className="create-card" onSubmit={createIdea}>
             <label>Idea name<input autoFocus value={newTitle} onChange={(e) => setNewTitle(e.target.value)} maxLength={140} placeholder="e.g. A calmer way to manage team handoffs" required /></label>
             <label>Describe the idea<textarea value={newDescription} onChange={(e) => setNewDescription(e.target.value)} rows={7} maxLength={20000} placeholder="What is the problem? Who has it? How might your product help? Add any assumptions you want the models to challenge." required /></label>
-            <div className="create-footer"><span><ShieldCheck size={15} /> Saved only to your private workspace</span><button className="button button-primary" disabled={busy}>{busy ? <LoaderCircle size={16} className="spin" /> : <>Create idea <ArrowRight size={16} /></>}</button></div>
+            <div className="create-footer"><span><ShieldCheck size={15} /> Private draft · {draftStatus || "Autosaves as you type"}</span><button className="button button-primary" disabled={busy || draftReadyKey !== "new"}>{busy ? <LoaderCircle size={16} className="spin" /> : <>Create idea <ArrowRight size={16} /></>}</button></div>
           </form>
         </section> : idea ? <>
           <section className="idea-overview">
@@ -367,7 +439,7 @@ export default function App() {
             <form className="composer-card" onSubmit={submitRound}>
               <label className="sr-only" htmlFor="round-prompt">Prompt for the selected models</label>
               <textarea id="round-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={6} maxLength={20000} placeholder="What do you want to understand, challenge, or develop next?" required />
-              <div className="composer-tools"><button type="button" className="template-button" onClick={() => setPrompt(REVIEW_TEMPLATE)}><Sparkles size={14} />{prompt === REVIEW_TEMPLATE ? "Review template" : "Use review template"}</button><span>{prompt.length.toLocaleString()} / 20,000</span></div>
+              <div className="composer-tools"><button type="button" className="template-button" onClick={() => setPrompt(REVIEW_TEMPLATE)}><Sparkles size={14} />{prompt === REVIEW_TEMPLATE ? "Review template" : "Use review template"}</button><span className="draft-save-status">{draftStatus || "Draft autosaves"}</span><span>{prompt.length.toLocaleString()} / 20,000</span></div>
               <div className="model-select-head"><div><strong>Ask these models</strong><small>Select one to four</small></div>{selectedModels.length > 0 && <button type="button" className="select-all" onClick={() => setSelectedModels(selectedModels.length === 4 ? [] : MODELS.map((m) => m.key))}>{selectedModels.length === 4 ? "Clear all" : "Select all"}</button>}</div>
               <div className="model-select-grid">{MODELS.map((model) => <button key={model.key} type="button" className={`model-select model-${model.hue} ${selectedModels.includes(model.key) ? "chosen" : ""}`} onClick={() => setSelectedModels((current) => current.includes(model.key) ? current.filter((key) => key !== model.key) : current.length < 4 ? [...current, model.key] : current)}><span className={`provider-glyph glyph-${model.hue}`}>{model.label.slice(0, 1)}</span><span className="model-select-copy"><strong>{model.label}</strong><small>{settings?.modelIds[model.key] ?? "Loading model…"}</small></span><span className="model-check">{selectedModels.includes(model.key) ? <Check size={14} /> : null}</span></button>)}</div>
               <div className="research-toggle-row"><div className="research-toggle-copy"><span className="research-icon"><Search size={15} /></span><span><strong>Ground this round in web research</strong><small>Search once with Exa and share sources with every selected model.</small></span></div><button type="button" role="switch" aria-checked={researchEnabled} className={`switch ${researchEnabled ? "switch-on" : ""}`} onClick={() => setResearchEnabled((value) => !value)}><span /></button></div>
@@ -377,7 +449,7 @@ export default function App() {
           </section>
           <footer className="page-foot"><span>IDEA REVIEW</span><span>{idea.rounds.length ? `${idea.rounds.length} ROUND${idea.rounds.length === 1 ? "" : "S"} SAVED` : "READY FOR A FIRST PASS"}</span></footer>
         </> : <section className="empty-home">
-          <div className="empty-stamp"><Lightbulb size={23} /></div><span className="eyebrow">A workspace for your next big thing</span><h1>Start with the idea.<br /><em>Find the better question.</em></h1><p>Set your thinking beside GPT, Claude, Gemini, and Grok. Compare their perspectives, keep what matters, and make the call yourself.</p><button className="button button-primary" onClick={() => setCreateMode(true)}><Plus size={16} /> Explore an idea <ArrowRight size={16} /></button>
+          <div className="empty-stamp"><Lightbulb size={23} /></div><span className="eyebrow">A workspace for your next big thing</span><h1>Start with the idea.<br /><em>Find the better question.</em></h1><p>Set your thinking beside GPT, Claude, Gemini, and Grok. Compare their perspectives, keep what matters, and make the call yourself.</p><button className="button button-primary" onClick={() => openNewIdea().catch((e) => setError(e.message))}><Plus size={16} /> Explore an idea <ArrowRight size={16} /></button>
           <div className="empty-model-row">{MODELS.map((model) => <ModelBadge modelKey={model.key} key={model.key} />)}</div>
         </section>}
       </div>
