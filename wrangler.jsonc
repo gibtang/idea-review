@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "idea-review",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "06fc00ed-07b4-4e72-84cf-3ab5771a26f2",
       "migrations_dir": "migrations"
     }
   ]
