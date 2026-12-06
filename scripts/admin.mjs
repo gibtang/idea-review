@@ -52,7 +52,7 @@ try {
   const salt = Buffer.from(webcrypto.getRandomValues(new Uint8Array(16))).toString("hex");
   const key = await webcrypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await webcrypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: Buffer.from(salt, "hex"), iterations: 310_000, hash: "SHA-256" }, key, 256,
+    { name: "PBKDF2", salt: Buffer.from(salt, "hex"), iterations: 100_000, hash: "SHA-256" }, key, 256,
   );
   const hash = Buffer.from(bits).toString("hex");
   const quote = (value) => `'${value.replaceAll("'", "''")}'`;
