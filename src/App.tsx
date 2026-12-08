@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Check, CheckCircle2, ChevronDown, CircleAlert,
-  Clock3, Command, Copy, FileText, FlaskConical, Lightbulb, LoaderCircle, LogOut, Menu,
+  Clock3, Command, Copy, Eye, EyeOff, FileText, FlaskConical, Lightbulb, LoaderCircle, LogOut, Menu,
   MessageSquareText, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, SquarePen,
   StickyNote, X,
 } from "lucide-react";
@@ -23,18 +23,45 @@ function getSelectedText(fallback: string) {
   return selection || fallback;
 }
 
-function Login({ onLogin }: { onLogin: (email: string, password: string) => Promise<void> }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true); setError("");
-    try { await onLogin(email, password); }
-    catch (e) { setError(e instanceof Error ? e.message : "Sign-in failed."); }
-    finally { setBusy(false); }
-  }
+type AuthView = "login" | "register" | "forgot" | "reset";
+
+function PasswordField(props: {
+  label?: string;
+  ariaLabel?: string;
+  autoComplete: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  minLength?: number;
+  required?: boolean;
+}) {
+  const [shown, setShown] = useState(false);
+  const input = (
+    <span className="password-box">
+      <input
+        type={shown ? "text" : "password"}
+        autoComplete={props.autoComplete}
+        aria-label={props.ariaLabel}
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        placeholder={props.placeholder}
+        minLength={props.minLength}
+        required={props.required}
+      />
+      <button
+        type="button"
+        className="password-toggle"
+        aria-label={shown ? "Hide password" : "Show password"}
+        onClick={() => setShown(!shown)}
+      >
+        {shown ? <EyeOff size={15} /> : <Eye size={15} />}
+      </button>
+    </span>
+  );
+  return props.label ? <label>{props.label}{input}</label> : input;
+}
+
+function AuthShell(props: { eyebrow: string; heading: string; intro: string; children: ReactNode }) {
   return <main className="auth-shell">
     <div className="auth-art">
       <div className="auth-brand"><span className="brand-mark"><Sparkles size={18} /></span> idea review</div>
@@ -49,20 +76,146 @@ function Login({ onLogin }: { onLogin: (email: string, password: string) => Prom
     <section className="auth-form-wrap">
       <div className="auth-mobile-brand"><span className="brand-mark"><Sparkles size={18} /></span> idea review</div>
       <div className="auth-form-card">
-        <span className="eyebrow">Your private workspace</span>
-        <h2>Welcome back</h2>
-        <p className="muted auth-intro">Sign in to pick up where your thinking left off.</p>
-        <form className="stack-form" onSubmit={submit}>
-          <label>Email address<input autoComplete="username" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required /></label>
-          <label>Password<input autoComplete="current-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Enter your password" required /></label>
-          {error && <div className="inline-error"><CircleAlert size={16} />{error}</div>}
-          <button className="button button-primary button-wide" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <>Sign in <ArrowRight size={17} /></>}</button>
-        </form>
-        <div className="auth-private"><ShieldCheck size={16} /> Private access · No public accounts</div>
+        <span className="eyebrow">{props.eyebrow}</span>
+        <h2>{props.heading}</h2>
+        <p className="muted auth-intro">{props.intro}</p>
+        {props.children}
+        <div className="auth-private"><ShieldCheck size={16} /> Private workspace · Your ideas stay yours</div>
       </div>
       <div className="auth-footnote">Made for the ideas worth taking seriously.</div>
     </section>
   </main>;
+}
+
+function AuthLinks(props: { onNavigate: (view: AuthView) => void; views: AuthView[]; labels: Record<AuthView, string> }) {
+  return <div className="auth-links">
+    {props.views.map((view) => (
+      <button key={view} type="button" className="text-link" onClick={() => props.onNavigate(view)}>{props.labels[view]}</button>
+    ))}
+  </div>;
+}
+
+const AUTH_LINK_LABELS: Record<AuthView, string> = {
+  login: "Sign in",
+  register: "Create account",
+  forgot: "Forgot password?",
+  reset: "Reset password",
+};
+
+function Login({ onLogin, onNavigate }: { onLogin: (email: string, password: string) => Promise<void>; onNavigate: (view: AuthView) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    try { await onLogin(email, password); }
+    catch (e) { setError(e instanceof Error ? e.message : "Sign-in failed."); }
+    finally { setBusy(false); }
+  }
+  return <AuthShell eyebrow="Your private workspace" heading="Welcome back" intro="Sign in to pick up where your thinking left off.">
+    <form className="stack-form" onSubmit={submit}>
+      <label>Email address<input autoComplete="username" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required /></label>
+      <PasswordField label="Password" autoComplete="current-password" value={password} onChange={setPassword} placeholder="Enter your password" required />
+      {error && <div className="inline-error"><CircleAlert size={16} />{error}</div>}
+      <button className="button button-primary button-wide" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <>Sign in <ArrowRight size={17} /></>}</button>
+    </form>
+    <AuthLinks onNavigate={onNavigate} views={["forgot", "register"]} labels={AUTH_LINK_LABELS} />
+  </AuthShell>;
+}
+
+function Register({ onRegister, onNavigate }: { onRegister: (email: string, password: string) => Promise<void>; onNavigate: (view: AuthView) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (password.length < 12) { setError("Password must contain at least 12 characters."); return; }
+    if (password !== confirm) { setError("Passwords do not match."); return; }
+    setBusy(true);
+    try { await onRegister(email, password); }
+    catch (e) { setError(e instanceof Error ? e.message : "Sign-up failed."); }
+    finally { setBusy(false); }
+  }
+  return <AuthShell eyebrow="Get started" heading="Create your workspace" intro="One account keeps every idea, round, and decision in one place.">
+    <form className="stack-form" onSubmit={submit}>
+      <label>Email address<input autoComplete="username" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required /></label>
+      <PasswordField label="Password" autoComplete="new-password" value={password} onChange={setPassword} placeholder="At least 12 characters" minLength={12} required />
+      <PasswordField label="Confirm password" autoComplete="new-password" value={confirm} onChange={setConfirm} placeholder="Repeat your password" minLength={12} required />
+      {error && <div className="inline-error"><CircleAlert size={16} />{error}</div>}
+      <button className="button button-primary button-wide" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <>Create account <ArrowRight size={17} /></>}</button>
+    </form>
+    <AuthLinks onNavigate={onNavigate} views={["login"]} labels={AUTH_LINK_LABELS} />
+  </AuthShell>;
+}
+
+function Forgot({ onNavigate }: { onNavigate: (view: AuthView) => void }) {
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    try {
+      await api.forgotPassword(email);
+      setSent(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Request failed.");
+    } finally { setBusy(false); }
+  }
+  return <AuthShell eyebrow="Password help" heading="Reset your password" intro="We email you a link to choose a new password.">
+    {sent ? <>
+      <p className="muted auth-intro">If an account exists for <strong>{email}</strong>, the reset link is on its way. It expires in 1 hour.</p>
+      <AuthLinks onNavigate={onNavigate} views={["login"]} labels={AUTH_LINK_LABELS} />
+    </> : <form className="stack-form" onSubmit={submit}>
+      <label>Email address<input autoComplete="username" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required /></label>
+      {error && <div className="inline-error"><CircleAlert size={16} />{error}</div>}
+      <button className="button button-primary button-wide" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <>Send reset link <ArrowRight size={17} /></>}</button>
+    </form>}
+    {!sent && <AuthLinks onNavigate={onNavigate} views={["login"]} labels={AUTH_LINK_LABELS} />}
+  </AuthShell>;
+}
+
+function Reset({ token, onNavigate }: { token: string; onNavigate: (view: AuthView) => void }) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (password.length < 12) { setError("Password must contain at least 12 characters."); return; }
+    if (password !== confirm) { setError("Passwords do not match."); return; }
+    setBusy(true);
+    try {
+      await api.resetPassword(token, password);
+      setDone(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Reset failed.");
+    } finally { setBusy(false); }
+  }
+  if (!token || done) return <AuthShell
+    eyebrow={done ? "All set" : "Password help"}
+    heading={done ? "Password updated" : "Reset link needed"}
+    intro={done
+      ? "Sign in with your new password. All other sessions were signed out."
+      : "Open the reset link from your email, or request a new one."}>
+    <AuthLinks onNavigate={onNavigate} views={["forgot", "login"]} labels={AUTH_LINK_LABELS} />
+  </AuthShell>;
+  return <AuthShell eyebrow="Password help" heading="Choose a new password" intro="At least 12 characters. You will sign in again afterward.">
+    <form className="stack-form" onSubmit={submit}>
+      <PasswordField label="New password" autoComplete="new-password" value={password} onChange={setPassword} placeholder="At least 12 characters" minLength={12} required />
+      <PasswordField label="Confirm password" autoComplete="new-password" value={confirm} onChange={setConfirm} placeholder="Repeat your password" minLength={12} required />
+      {error && <div className="inline-error"><CircleAlert size={16} />{error}</div>}
+      <button className="button button-primary button-wide" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : <>Update password <ArrowRight size={17} /></>}</button>
+    </form>
+  </AuthShell>;
 }
 
 function ModelBadge({ modelKey, compact = false }: { modelKey: ModelKey; compact?: boolean }) {
@@ -109,6 +262,12 @@ function ResponseCard({ response, onRetry, onNotes, onInclude, retrying }: {
 export default function App() {
   const [user, setUser] = useState<{ email: string } | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authView, setAuthView] = useState<AuthView>(() =>
+    location.pathname === "/register" ? "register"
+      : location.pathname === "/forgot" ? "forgot"
+      : location.pathname === "/reset" ? "reset" : "login");
+  const [resetToken, setResetToken] = useState(() =>
+    location.pathname === "/reset" ? new URLSearchParams(location.search).get("token") ?? "" : "");
   const [ideas, setIdeas] = useState<IdeaSummary[]>([]);
   const [activeId, setActiveId] = useState("");
   const [idea, setIdea] = useState<Idea | null>(null);
@@ -224,8 +383,27 @@ export default function App() {
 
   const filteredIdeas = useMemo(() => ideas.filter((item) => `${item.title} ${item.description}`.toLowerCase().includes(searchText.toLowerCase())), [ideas, searchText]);
 
+  const navigateAuth = useCallback((view: AuthView) => {
+    setAuthView(view);
+    history.pushState(null, "", view === "login" ? "/" : `/${view}`);
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      const path = location.pathname;
+      setAuthView(path === "/register" ? "register" : path === "/forgot" ? "forgot" : path === "/reset" ? "reset" : "login");
+      if (path === "/reset") setResetToken(new URLSearchParams(location.search).get("token") ?? "");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   async function login(email: string, password: string) {
     const data = await api.login(email, password); setUser(data.user);
+  }
+
+  async function register(email: string, password: string) {
+    const data = await api.register(email, password); setUser(data.user);
   }
 
   async function logout() {
@@ -372,7 +550,12 @@ export default function App() {
   }
 
   if (!authReady) return <div className="boot-screen"><span className="brand-mark"><Sparkles size={18} /></span><LoaderCircle size={20} className="spin" /></div>;
-  if (!user) return <Login onLogin={login} />;
+  if (!user) {
+    if (authView === "register") return <Register onRegister={register} onNavigate={navigateAuth} />;
+    if (authView === "forgot") return <Forgot onNavigate={navigateAuth} />;
+    if (authView === "reset") return <Reset token={resetToken} onNavigate={navigateAuth} />;
+    return <Login onLogin={login} onNavigate={navigateAuth} />;
+  }
 
   return <div className="app-shell">
     <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
@@ -461,7 +644,7 @@ export default function App() {
         <form onSubmit={saveSettings} className="settings-form"><div className="settings-section"><div className="settings-section-head"><span className="settings-icon"><Command size={16} /></span><div><strong>Model defaults</strong><small>OpenRouter model ID for each choice</small></div></div>{MODELS.map((model) => <label className="model-setting" key={model.key}><span><ModelBadge modelKey={model.key} compact /></span><input value={settings.modelIds[model.key]} onChange={(e) => setSettings({ ...settings, modelIds: { ...settings.modelIds, [model.key]: e.target.value } })} spellCheck={false} /></label>)}
           <label className="zdr-setting"><span><strong>Require zero data retention</strong><small>Stricter routing. Some models may become unavailable.</small></span><button type="button" role="switch" aria-checked={settings.requireZdr} className={`switch ${settings.requireZdr ? "switch-on" : ""}`} onClick={() => setSettings({ ...settings, requireZdr: !settings.requireZdr })}><span /></button></label><p className="setting-note"><ShieldCheck size={15} /> Provider data collection is denied for all requests.</p>
         </div><div className="settings-actions">{settingsError && <div className="inline-error"><CircleAlert size={15} />{settingsError}</div>}{settingsSaved && <span className="success-line"><Check size={15} /> Saved</span>}<button className="button button-primary button-small">Save settings</button></div></form>
-        <form className="password-section" onSubmit={changePassword}><div className="settings-section-head"><span className="settings-icon"><ShieldCheck size={16} /></span><div><strong>Change password</strong><small>At least 12 characters. You will sign in again.</small></div></div><div className="password-inputs"><input type="password" autoComplete="current-password" aria-label="Current password" value={passwordCurrent} onChange={(e) => setPasswordCurrent(e.target.value)} placeholder="Current password" required /><input type="password" autoComplete="new-password" aria-label="New password" value={passwordNew} onChange={(e) => setPasswordNew(e.target.value)} placeholder="New password" minLength={12} required /></div>{passwordMessage && <p className="settings-message">{passwordMessage}</p>}<button className="button button-outline button-small">Update password</button></form>
+        <form className="password-section" onSubmit={changePassword}><div className="settings-section-head"><span className="settings-icon"><ShieldCheck size={16} /></span><div><strong>Change password</strong><small>At least 12 characters. You will sign in again.</small></div></div><div className="password-inputs"><PasswordField ariaLabel="Current password" autoComplete="current-password" value={passwordCurrent} onChange={setPasswordCurrent} placeholder="Current password" required /><PasswordField ariaLabel="New password" autoComplete="new-password" value={passwordNew} onChange={setPasswordNew} placeholder="New password" minLength={12} required /></div>{passwordMessage && <p className="settings-message">{passwordMessage}</p>}<button className="button button-outline button-small">Update password</button></form>
         <div className="modal-foot"><ShieldCheck size={14} /> Only you can access this workspace.</div>
       </section>
     </div>}

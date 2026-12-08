@@ -1,2 +1,6 @@
 OPENROUTER_API_KEY=replace-with-a-local-development-key
 EXA_API_KEY=replace-with-a-local-development-key
+AWS_ACCESS_KEY_ID=optional-key-for-password-reset-emails
+AWS_SECRET_ACCESS_KEY=optional-secret-for-password-reset-emails
+AWS_REGION=eu-north-1
+MAIL_FROM=Idea Review <no-reply@your-verified-domain.example>
