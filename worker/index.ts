@@ -1,11 +1,16 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { passwordChangedEmail, resetPasswordEmail, sendMail } from "./email";
 
 type Bindings = {
   DB: D1Database;
   ASSETS: Fetcher;
   OPENROUTER_API_KEY: string;
   EXA_API_KEY: string;
+  AWS_ACCESS_KEY_ID?: string;
+  AWS_SECRET_ACCESS_KEY?: string;
+  AWS_REGION?: string;
+  MAIL_FROM?: string;
 };
 type Variables = { userId: string };
 type AppEnv = { Bindings: Bindings; Variables: Variables };
@@ -81,6 +86,48 @@ function sameOrigin(c: AppContext) {
   return !origin || origin === new URL(c.req.url).origin;
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type ThrottlePurpose = "login" | "register" | "forgot-password";
+const THROTTLE_RULES: Record<ThrottlePurpose, { limit: number; windowSeconds: number; blockSeconds: number }> = {
+  login: { limit: 10, windowSeconds: 900, blockSeconds: 900 },
+  register: { limit: 10, windowSeconds: 3600, blockSeconds: 3600 },
+  "forgot-password": { limit: 10, windowSeconds: 3600, blockSeconds: 3600 },
+};
+
+async function throttleBlocked(db: D1Database, ipHash: string, purpose: ThrottlePurpose, now: number) {
+  const row = await db.prepare("SELECT blocked_until FROM login_attempts WHERE ip_hash = ? AND purpose = ?")
+    .bind(ipHash, purpose).first<{ blocked_until: number }>();
+  return !!row?.blocked_until && row.blocked_until > now;
+}
+
+async function recordThrottleFailure(db: D1Database, ipHash: string, purpose: ThrottlePurpose, now: number) {
+  const rule = THROTTLE_RULES[purpose];
+  const row = await db.prepare("SELECT attempts, window_started_at FROM login_attempts WHERE ip_hash = ? AND purpose = ?")
+    .bind(ipHash, purpose).first<{ attempts: number; window_started_at: number }>();
+  const resetWindow = !row || now - row.window_started_at > rule.windowSeconds;
+  const windowStarted = resetWindow ? now : row.window_started_at;
+  const attempts = resetWindow ? 1 : row.attempts + 1;
+  const blockedUntil = attempts >= rule.limit ? now + rule.blockSeconds : 0;
+  await db.prepare(
+    "INSERT INTO login_attempts (ip_hash, purpose, attempts, window_started_at, blocked_until) VALUES (?, ?, ?, ?, ?) ON CONFLICT(ip_hash, purpose) DO UPDATE SET attempts = excluded.attempts, window_started_at = excluded.window_started_at, blocked_until = excluded.blocked_until",
+  ).bind(ipHash, purpose, attempts, windowStarted, blockedUntil).run();
+}
+
+async function clearThrottle(db: D1Database, ipHash: string, purpose: ThrottlePurpose) {
+  await db.prepare("DELETE FROM login_attempts WHERE ip_hash = ? AND purpose = ?").bind(ipHash, purpose).run();
+}
+
+// Creates a session row and returns the Set-Cookie header value for it.
+async function createSession(db: D1Database, userId: string) {
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  await db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256(token), userId, now + SESSION_SECONDS, new Date().toISOString()).run();
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_SECONDS}`;
+}
+
 function jsonError(c: AppContext, message: string, status: ContentfulStatusCode = 400) {
   return c.json({ error: message }, status);
 }
@@ -134,13 +181,9 @@ app.post("/api/auth/login", async (c) => {
   const password = body.password ?? "";
   if (!email || !password || password.length > 2000) return jsonError(c, "Enter your email and password.", 401);
 
-  const ip = c.req.header("cf-connecting-ip") ?? "unknown";
-  const ipHash = await sha256(ip);
+  const ipHash = await sha256(c.req.header("cf-connecting-ip") ?? "unknown");
   const now = Math.floor(Date.now() / 1000);
-  await c.env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
-  const attempt = await c.env.DB.prepare("SELECT attempts, window_started_at, blocked_until FROM login_attempts WHERE ip_hash = ?")
-    .bind(ipHash).first<{ attempts: number; window_started_at: number; blocked_until: number }>();
-  if (attempt?.blocked_until && attempt.blocked_until > now) {
+  if (await throttleBlocked(c.env.DB, ipHash, "login", now)) {
     return jsonError(c, "Too many sign-in attempts. Try again later.", 429);
   }
 
@@ -148,28 +191,111 @@ app.post("/api/auth/login", async (c) => {
     "SELECT id, password_hash, password_salt FROM users WHERE email = ?",
   ).bind(email).first<{ id: string; password_hash: string; password_salt: string }>();
   const supplied = await passwordHash(password, user?.password_salt ?? "00112233445566778899aabbccddeeff");
-  const valid = !!user && supplied === user.password_hash;
-  if (!valid) {
-    const resetWindow = !attempt || now - attempt.window_started_at > 900;
-    const windowStarted = resetWindow ? now : attempt.window_started_at;
-    const attempts = resetWindow ? 1 : attempt.attempts + 1;
-    const blockedUntil = attempts >= 10 ? now + 900 : 0;
-    await c.env.DB.prepare(
-      "INSERT INTO login_attempts (ip_hash, attempts, window_started_at, blocked_until) VALUES (?, ?, ?, ?) ON CONFLICT(ip_hash) DO UPDATE SET attempts = excluded.attempts, window_started_at = excluded.window_started_at, blocked_until = excluded.blocked_until",
-    ).bind(ipHash, attempts, windowStarted, blockedUntil).run();
+  if (!user || supplied !== user.password_hash) {
+    await recordThrottleFailure(c.env.DB, ipHash, "login", now);
     return jsonError(c, "Email or password is incorrect.", 401);
   }
 
-  await c.env.DB.prepare("DELETE FROM login_attempts WHERE ip_hash = ?").bind(ipHash).run();
-  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
-  const expiresAt = now + SESSION_SECONDS;
-  await c.env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-    .bind(await sha256(token), user.id, expiresAt, new Date().toISOString()).run();
+  await clearThrottle(c.env.DB, ipHash, "login");
   return c.json(
     { user: { email } },
     200,
-    { "Set-Cookie": `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_SECONDS}` },
+    { "Set-Cookie": await createSession(c.env.DB, user.id) },
   );
+});
+
+app.post("/api/auth/register", async (c) => {
+  const body = await readJson<{ email?: string; password?: string }>(c);
+  const email = body.email?.trim().toLowerCase() ?? "";
+  const password = body.password ?? "";
+  if (!email || !password || password.length > 2000) return jsonError(c, "Enter your email and password.", 400);
+  if (!EMAIL_RE.test(email)) return jsonError(c, "Enter a valid email address.");
+  if (password.length < 12) return jsonError(c, "Password must contain at least 12 characters.");
+
+  const ipHash = await sha256(c.req.header("cf-connecting-ip") ?? "unknown");
+  const now = Math.floor(Date.now() / 1000);
+  if (await throttleBlocked(c.env.DB, ipHash, "register", now)) {
+    return jsonError(c, "Too many sign-up attempts. Try again later.", 429);
+  }
+
+  const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+  try {
+    await c.env.DB.prepare(
+      "INSERT INTO users (id, email, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).bind(crypto.randomUUID(), email, await passwordHash(password, salt), salt, new Date().toISOString()).run();
+  } catch {
+    await recordThrottleFailure(c.env.DB, ipHash, "register", now);
+    return jsonError(c, "An account with this email already exists.", 409);
+  }
+  const user = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first<{ id: string }>();
+  if (!user) return jsonError(c, "Sign-up failed. Try again.", 500);
+  await ensureSettings(c.env.DB, user.id);
+  return c.json(
+    { user: { email } },
+    200,
+    { "Set-Cookie": await createSession(c.env.DB, user.id) },
+  );
+});
+
+app.post("/api/auth/forgot-password", async (c) => {
+  const body = await readJson<{ email?: string }>(c);
+  const email = body.email?.trim().toLowerCase() ?? "";
+  if (!email || !EMAIL_RE.test(email)) return jsonError(c, "Enter your email address.", 400);
+
+  const ipHash = await sha256(c.req.header("cf-connecting-ip") ?? "unknown");
+  const now = Math.floor(Date.now() / 1000);
+  if (await throttleBlocked(c.env.DB, ipHash, "forgot-password", now)) {
+    return jsonError(c, "Too many reset requests. Try again later.", 429);
+  }
+  await recordThrottleFailure(c.env.DB, ipHash, "forgot-password", now);
+
+  const user = await c.env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first<{ id: string }>();
+  if (user) {
+    await c.env.DB.prepare("DELETE FROM password_resets WHERE expires_at <= ?").bind(now).run();
+    await c.env.DB.prepare("DELETE FROM password_resets WHERE user_id = ?").bind(user.id).run();
+    const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+    await c.env.DB.prepare(
+      "INSERT INTO password_resets (token_hash, user_id, expires_at, used_at, created_at) VALUES (?, ?, ?, NULL, ?)",
+    ).bind(await sha256(token), user.id, now + 3600, new Date().toISOString()).run();
+    const link = `${new URL(c.req.url).origin}/reset?token=${token}`;
+    const content = resetPasswordEmail(link);
+    const sent = await sendMail(c.env, { to: email, subject: content.subject, text: content.text, html: content.html });
+    if (!sent.ok) console.error(`Password reset email to ${email} failed: ${sent.error}`);
+  }
+  return c.json({ ok: true });
+});
+
+app.post("/api/auth/reset-password", async (c) => {
+  const body = await readJson<{ token?: string; newPassword?: string }>(c);
+  const token = body.token ?? "";
+  const newPassword = body.newPassword ?? "";
+  if (!/^[a-f0-9]{64}$/.test(token)) return jsonError(c, "This reset link is invalid or expired.", 400);
+  if (!newPassword || newPassword.length < 12 || newPassword.length > 2000) {
+    return jsonError(c, "Password must contain at least 12 characters.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const tokenHash = await sha256(token);
+  const reset = await c.env.DB.prepare(
+    "SELECT user_id, expires_at, used_at FROM password_resets WHERE token_hash = ?",
+  ).bind(tokenHash).first<{ user_id: string; expires_at: number; used_at: number | null }>();
+  if (!reset || reset.used_at !== null || reset.expires_at <= now) {
+    return jsonError(c, "This reset link is invalid or expired.", 400);
+  }
+  const user = await c.env.DB.prepare("SELECT email FROM users WHERE id = ?").bind(reset.user_id).first<{ email: string }>();
+  if (!user) return jsonError(c, "This reset link is invalid or expired.", 400);
+
+  const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?")
+      .bind(await passwordHash(newPassword, salt), salt, reset.user_id),
+    c.env.DB.prepare("UPDATE password_resets SET used_at = ? WHERE token_hash = ?").bind(now, tokenHash),
+    c.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(reset.user_id),
+  ]);
+  const content = passwordChangedEmail();
+  const sent = await sendMail(c.env, { to: user.email, subject: content.subject, text: content.text, html: content.html });
+  if (!sent.ok) console.error(`Password change notice to ${user.email} failed: ${sent.error}`);
+  return c.json({ ok: true });
 });
 
 app.post("/api/auth/logout", async (c) => {

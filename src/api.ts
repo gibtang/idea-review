@@ -25,6 +25,15 @@ export const api = {
     method: "POST", body: JSON.stringify({ email, password }),
   }),
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST", body: "{}" }),
+  register: (email: string, password: string) => request<{ user: { email: string } }>("/api/auth/register", {
+    method: "POST", body: JSON.stringify({ email, password }),
+  }),
+  forgotPassword: (email: string) => request<{ ok: boolean }>("/api/auth/forgot-password", {
+    method: "POST", body: JSON.stringify({ email }),
+  }),
+  resetPassword: (token: string, newPassword: string) => request<{ ok: boolean }>("/api/auth/reset-password", {
+    method: "POST", body: JSON.stringify({ token, newPassword }),
+  }),
   password: (currentPassword: string, newPassword: string) => request<{ ok: boolean }>("/api/auth/password", {
     method: "POST", body: JSON.stringify({ currentPassword, newPassword }),
   }),

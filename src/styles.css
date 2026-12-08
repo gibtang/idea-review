@@ -244,6 +244,8 @@ button:disabled { cursor: not-allowed; opacity: .64; }
 .inline-error { display: flex; align-items: flex-start; gap: 7px; color: #a14f3c; background: #fff4f0; border-radius: 6px; padding: 8px 9px; font-size: 10px; line-height: 1.5; }.inline-error svg { flex: 0 0 auto; margin-top: 1px; }
 .auth-private { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 25px; color: #83928c; font: 9px var(--mono); }.auth-private svg { color: #578a77; }
 .auth-footnote { text-align: center; color: #afb3ad; font-size: 10px; }.auth-mobile-brand { display: none; }
+.password-box { position: relative; display: block; }.password-box input { width: 100%; padding-right: 40px; }.password-toggle { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; padding: 4px; border: 0; background: none; color: #83928c; cursor: pointer; border-radius: 5px; }.password-toggle:hover { color: #2d3a40; }
+.auth-links { display: flex; justify-content: space-between; gap: 14px; margin-top: 14px; }.text-link { background: none; border: 0; padding: 0; color: #49957f; font: 600 11px var(--heading); cursor: pointer; }.text-link:hover { text-decoration: underline; }
 .boot-screen { height: 100vh; display: flex; align-items: center; justify-content: center; gap: 12px; color: #56877b; background: #f6f5f1; }.boot-screen .brand-mark { width: 35px; height: 35px; }
 
 .modal-backdrop { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(23,33,37,.48); backdrop-filter: blur(3px); }
