@@ -4,7 +4,9 @@ Open-source app for comparing GPT, Claude, Gemini, and Grok through OpenRouter. 
 
 ## Demo
 
-[Watch the app walkthrough (MP4)](docs/assets/idea-review-demo.mp4). Uses synthetic demo data.
+https://github.com/user-attachments/assets/d93d926e-c7e2-47a2-bf78-099e95f2798b
+
+[Download WebM](docs/assets/idea-review-demo.webm) · [MP4 fallback](docs/assets/idea-review-demo.mp4). Uses synthetic demo data.
 
 The code is public under the [MIT License](./LICENSE). Each deployment has one pre-created account. Public signup stays disabled.
 
