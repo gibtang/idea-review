@@ -1,0 +1,16 @@
+# Idea Review
+
+> Idea Review (idea-review.com) is a private workspace for pressure-testing product ideas: one idea, one prompt, sent in parallel to several frontier AI models (GPT, Claude, Gemini, Grok), with research sources attached, the full audit trail preserved, and a decision (pursue / pause / drop) recorded.
+
+The product is login-gated; this page is the only public content. Accounts are free and email-based.
+
+## Core concepts
+- Idea: a product concept under examination
+- Round: one prompt sent independently to one or more selected models
+- Model response: one model's answer to a round
+- Follow-up: a later prompt informed by earlier responses
+- Audit trail: the preserved sequence of prompts, sources, responses and failures
+- Idea decision: pursue, pause or drop, with reason and next step
+
+## Links
+- [Home](https://idea-review.com/): sign in or create an account
