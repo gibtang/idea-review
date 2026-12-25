@@ -17,6 +17,7 @@ type AppEnv = { Bindings: Bindings; Variables: Variables };
 type AppContext = Context<AppEnv>;
 
 const app = new Hono<AppEnv>();
+
 const SESSION_COOKIE = "__Host-idea_session";
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
 const DEFAULT_MODELS: Record<string, string> = {
@@ -730,7 +731,27 @@ app.get("/api/ideas/:id/export", async (c) => {
   });
 });
 
-app.notFound((c) => c.env.ASSETS.fetch(c.req.raw));
+// Auth screens reuse the SPA shell with a noindex meta so search engines skip them.
+const AUTH_SHELL_PATHS: Record<string, true> = { "/register": true, "/forgot": true, "/reset": true };
+const NOINDEX_META = '<meta name="robots" content="noindex, nofollow" />';
+
+async function appShell(c: AppContext, noindex: boolean) {
+  const html = await (await c.env.ASSETS.fetch(new URL("/index.html", c.req.url))).text();
+  return c.html(noindex ? html.replace("<head>", `<head>${NOINDEX_META}`) : html, 200);
+}
+
+for (const path of Object.keys(AUTH_SHELL_PATHS)) {
+  app.get(path, (c) => appShell(c, true));
+}
+
+app.notFound(async (c) => {
+  if (c.req.path === "/") return c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
+  if (AUTH_SHELL_PATHS[c.req.path]) return appShell(c, true);
+  return c.html(
+    '<!doctype html><html lang="en"><head><meta name="robots" content="noindex"><title>404 — Idea Review</title></head><body><h1>404</h1><p><a href="/">Back to Idea Review</a></p></body></html>',
+    404,
+  );
+});
 
 app.onError((error, c) => {
   console.error("idea-review request failed", error.message);
