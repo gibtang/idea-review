@@ -14,9 +14,33 @@
     <meta property="og:url" content="https://idea-review.com/" />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      .landing-hero { max-width: 42rem; margin: 0 auto; padding: 4rem 1.5rem; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2937; }
+      .landing-hero h1 { font-size: 2.25rem; line-height: 1.2; margin: 0 0 1rem; color: #111827; }
+      .landing-hero p { font-size: 1.0625rem; line-height: 1.6; margin: 0 0 1.25rem; }
+      .landing-hero ul { margin: 0 0 1.5rem; padding-left: 1.25rem; font-size: 1rem; line-height: 1.6; }
+      .landing-hero li { margin-bottom: 0.5rem; }
+      .landing-hero a { color: #1d4ed8; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="landing-hero">
+        <h1>Idea Review</h1>
+        <p>Idea Review is a private workspace that sends one product idea to GPT, Claude, Gemini and Grok in parallel, keeps the full audit trail of prompts and answers, and helps you decide what to build next.</p>
+        <ul>
+          <li>One idea, one prompt, sent in parallel to GPT, Claude, Gemini and Grok</li>
+          <li>Full audit trail: every prompt, research source, model response and failure preserved</li>
+          <li>Follow-up rounds informed by earlier model responses</li>
+          <li>Record a decision — pursue, pause or drop — with reason and next step</li>
+        </ul>
+        <p>
+          <a href="https://idea-review.com/">Home</a>
+          &middot;
+          <a href="/llms.txt">llms.txt</a>
+        </p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

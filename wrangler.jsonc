@@ -8,11 +8,9 @@
   ],
   "assets": {
     "directory": "dist/client",
-    "not_found_handling": "single-page-application",
+    "not_found_handling": "none",
     "binding": "ASSETS",
-    "run_worker_first": [
-      "/api/*"
-    ]
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*"]
   },
   "d1_databases": [
     {
@@ -20,16 +18,6 @@
       "database_name": "idea-review",
       "database_id": "06fc00ed-07b4-4e72-84cf-3ab5771a26f2",
       "migrations_dir": "migrations"
-    }
-  ],
-  "routes": [
-    {
-      "pattern": "idea-review.com",
-      "zone_name": "idea-review.com"
-    },
-    {
-      "pattern": "www.idea-review.com",
-      "zone_name": "idea-review.com"
     }
   ],
   "workers_dev": false
