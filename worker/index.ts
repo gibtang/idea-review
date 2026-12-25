@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { passwordChangedEmail, resetPasswordEmail, sendMail } from "./email";
+import { handleMcp } from "./mcp";
 
 type Bindings = {
   DB: D1Database;
@@ -743,6 +744,8 @@ async function appShell(c: AppContext, noindex: boolean) {
 for (const path of Object.keys(AUTH_SHELL_PATHS)) {
   app.get(path, (c) => appShell(c, true));
 }
+
+app.all("/mcp", (c) => handleMcp(c.req.raw, c.env));
 
 app.notFound(async (c) => {
   if (c.req.path === "/") return c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
